@@ -7,5 +7,5 @@
   "license": "CC0-1.0",
   "environment": "client",
   "entrypoints": { "client": ["com.ben.automob.AutoMobClient"] },
-  "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*" }
+  "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4", "java": ">=25", "fabric-api": "*" }
 }
