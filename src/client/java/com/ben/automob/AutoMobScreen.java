@@ -104,7 +104,7 @@ public class AutoMobScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0) {
+        if (event.isLeftMouse()) {
             for (Cell c : cells) {
                 if (c.contains(event.x(), event.y())) {
                     c.click.run();

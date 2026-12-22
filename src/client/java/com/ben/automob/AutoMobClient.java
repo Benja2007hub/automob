@@ -1,5 +1,6 @@
 package com.ben.automob;
 
+import com.ben.automob.mixin.MinecraftAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -15,13 +16,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.EntityHitResult;
 
 public class AutoMobClient implements ClientModInitializer {
     private static final int EAT_AT = 14;      // hunger points out of 20
@@ -139,47 +136,21 @@ public class AutoMobClient implements ClientModInitializer {
                 && !stack.is(Items.GOLDEN_APPLE) && !stack.is(Items.ENCHANTED_GOLDEN_APPLE);
     }
 
+    /** Left-clicks through the game's own code when the crosshair is on a chosen mob. Never turns the player. */
     private void attack(Minecraft mc, LocalPlayer player) {
-        if (player.getAttackStrengthScale(0.0f) < 1.0f) return; // wait for full damage
-        Vec3 eye = player.getEyePosition();
-        double reach = player.entityInteractionRange();
-        double nearest = reach * reach;
-        Entity target = null;
-        for (Entity e : mc.level.entitiesForRendering()) {
-            if (!(e instanceof LivingEntity mob) || !mob.isAlive() || !isTarget(e)) continue;
-            double distance = e.getBoundingBox().distanceToSqr(eye);
-            if (distance <= nearest && canHit(mc, player, eye, e.getBoundingBox(), reach)) {
-                nearest = distance;
-                target = e;
-            }
-        }
-        if (target != null) mc.gameMode.attack(player, target);
+        if (player.isUsingItem() || player.getAttackStrengthScale(0.0f) < 1.0f) return; // wait for full damage
+        if (!(mc.hitResult instanceof EntityHitResult hit)) return;
+        Entity target = hit.getEntity();
+        if (!target.isAlive() || !isTarget(target)) return;
+
+        MinecraftAccessor clicker = (MinecraftAccessor) mc;
+        // The game blocks clicks while any screen is open; allow them behind the pause menu and chat.
+        if (mc.gui.screen() != null) clicker.automob$setMissTime(0);
+        clicker.automob$startAttack();
     }
 
     private boolean isTarget(Entity e) {
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
         return id.getNamespace().equals("minecraft") && config.targets(id.getPath());
-    }
-
-    /** True if any part of the hitbox is in the open, so mobs showing only their feet in a grinder count. */
-    private boolean canHit(Minecraft mc, LocalPlayer player, Vec3 eye, AABB box, double reach) {
-        Vec3 center = box.getCenter();
-        Vec3 closest = new Vec3(
-                Math.clamp(eye.x, box.minX, box.maxX),
-                Math.clamp(eye.y, box.minY, box.maxY),
-                Math.clamp(eye.z, box.minZ, box.maxZ));
-        Vec3[] points = {
-                closest, center,
-                new Vec3(closest.x, box.minY + 0.1, closest.z),
-                new Vec3(closest.x, center.y, closest.z),
-                new Vec3(closest.x, box.maxY - 0.1, closest.z)
-        };
-        for (Vec3 point : points) {
-            if (eye.distanceToSqr(point) > reach * reach) continue;
-            HitResult hit = mc.level.clip(new ClipContext(
-                    eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
-            if (hit.getType() == HitResult.Type.MISS) return true;
-        }
-        return false;
     }
 }

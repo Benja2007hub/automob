@@ -3,7 +3,7 @@
   "id": "automob",
   "version": "${version}",
   "name": "Auto Mob",
-  "description": "Auto attacks spawner mobs and auto eats. Press K to toggle, Right Shift for settings.",
+  "description": "Auto clicks spawner mobs under your crosshair and auto eats. Press K to toggle, Right Shift for settings.",
   "license": "CC0-1.0",
   "environment": "client",
   "entrypoints": { "client": ["com.ben.automob.AutoMobClient"] },
