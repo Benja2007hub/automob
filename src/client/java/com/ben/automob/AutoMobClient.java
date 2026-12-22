@@ -98,7 +98,6 @@ public class AutoMobClient implements ClientModInitializer {
                     && zombie.isAlive() && player.distanceTo(zombie) <= REACH
                     && player.hasLineOfSight(zombie)) {
                 mc.gameMode.attack(player, zombie);
-                player.swing(InteractionHand.MAIN_HAND);
                 return;
             }
         }
