@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "automob",
+  "version": "${version}",
+  "name": "Auto Mob",
+  "description": "Press K to auto attack zombies and auto eat.",
+  "license": "CC0-1.0",
+  "environment": "client",
+  "entrypoints": { "client": ["com.ben.automob.AutoMobClient"] },
+  "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*" }
+}
