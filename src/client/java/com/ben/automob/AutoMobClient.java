@@ -1,35 +1,62 @@
 package com.ben.automob;
 
+import com.ben.automob.mixin.MinecraftAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.monster.zombie.Zombie;
-import net.minecraft.world.entity.monster.zombie.ZombifiedPiglin;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.EntityHitResult;
 
 public class AutoMobClient implements ClientModInitializer {
     private static final int EAT_AT = 14;      // hunger points out of 20
-    private static final float REACH = 3.0f;   // blocks
 
+    private static AutoMobClient instance;
+
+    private AutoMobConfig config;
     private KeyMapping toggle;
+    private KeyMapping openMenu;
     private boolean enabled;
     private boolean eating;
     private int slotBeforeEating;
 
     @Override
     public void onInitializeClient() {
+        instance = this;
+        config = AutoMobConfig.load();
         toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.automob.toggle", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, KeyMapping.Category.MISC));
+        openMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.automob.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_RSHIFT, KeyMapping.Category.MISC));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+    }
+
+    public static boolean isRunning() {
+        return instance != null && instance.enabled;
+    }
+
+    AutoMobConfig config() {
+        return config;
+    }
+
+    boolean isEnabled() {
+        return enabled;
+    }
+
+    void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     private void tick(Minecraft mc) {
@@ -43,7 +70,10 @@ public class AutoMobClient implements ClientModInitializer {
             enabled = !enabled;
             player.sendOverlayMessage(Component.literal("Auto Mob: " + (enabled ? "ON" : "OFF")));
         }
-        if (!enabled || mc.gui.screen() != null || !player.isAlive()) {
+        while (openMenu.consumeClick()) {
+            if (mc.gui.screen() == null) mc.gui.setScreen(new AutoMobScreen(this));
+        }
+        if (!enabled || !canActBehind(mc.gui.screen()) || mc.isPaused() || !player.isAlive()) {
             stopEating(mc);
             return;
         }
@@ -51,24 +81,37 @@ public class AutoMobClient implements ClientModInitializer {
         attack(mc, player);
     }
 
+    /** The pause menu and chat don't stop the mod, so the mouse can be freed before tabbing out. */
+    private boolean canActBehind(Screen screen) {
+        return screen == null || screen instanceof PauseScreen || screen instanceof ChatScreen;
+    }
+
+    private void eat(Minecraft mc, LocalPlayer player) {
+        mc.options.keyUse.setDown(true);
+        // The game ignores held keys while a screen is open, so use the item directly.
+        if (mc.gui.screen() != null && !player.isUsingItem()) {
+            mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+        }
+    }
+
     private boolean handleEating(Minecraft mc, LocalPlayer player) {
         int hunger = player.getFoodData().getFoodLevel();
         if (eating) {
             // keep going until fed or the food stack runs out
-            if (hunger < 18 && isFood(player.getMainHandItem())) {
-                mc.options.keyUse.setDown(true);
+            if (config.autoEat && hunger < 18 && isFood(player.getMainHandItem())) {
+                eat(mc, player);
                 return true;
             }
             stopEating(mc);
             return false;
         }
-        if (hunger > EAT_AT) return false;
+        if (!config.autoEat || hunger > EAT_AT) return false;
 
         for (int slot = 0; slot < 9; slot++) {
             if (isFood(player.getInventory().getItem(slot))) {
                 slotBeforeEating = player.getInventory().getSelectedSlot();
                 player.getInventory().setSelectedSlot(slot);
-                mc.options.keyUse.setDown(true);
+                eat(mc, player);
                 eating = true;
                 return true;
             }
@@ -80,7 +123,9 @@ public class AutoMobClient implements ClientModInitializer {
         if (!eating) return;
         eating = false;
         mc.options.keyUse.setDown(false);
-        if (mc.player != null) mc.player.getInventory().setSelectedSlot(slotBeforeEating);
+        if (mc.player == null) return;
+        if (mc.gameMode != null && mc.player.isUsingItem()) mc.gameMode.releaseUsingItem(mc.player);
+        mc.player.getInventory().setSelectedSlot(slotBeforeEating);
     }
 
     private boolean isFood(ItemStack stack) {
@@ -91,15 +136,21 @@ public class AutoMobClient implements ClientModInitializer {
                 && !stack.is(Items.GOLDEN_APPLE) && !stack.is(Items.ENCHANTED_GOLDEN_APPLE);
     }
 
+    /** Left-clicks through the game's own code when the crosshair is on a chosen mob. Never turns the player. */
     private void attack(Minecraft mc, LocalPlayer player) {
-        if (player.getAttackStrengthScale(0.0f) < 1.0f) return; // wait for full damage
-        for (Entity e : mc.level.entitiesForRendering()) {
-            if (e instanceof Zombie zombie && !(e instanceof ZombifiedPiglin)
-                    && zombie.isAlive() && player.distanceTo(zombie) <= REACH
-                    && player.hasLineOfSight(zombie)) {
-                mc.gameMode.attack(player, zombie);
-                return;
-            }
-        }
+        if (player.isUsingItem() || player.getAttackStrengthScale(0.0f) < 1.0f) return; // wait for full damage
+        if (!(mc.hitResult instanceof EntityHitResult hit)) return;
+        Entity target = hit.getEntity();
+        if (!target.isAlive() || !isTarget(target)) return;
+
+        MinecraftAccessor clicker = (MinecraftAccessor) mc;
+        // The game blocks clicks while any screen is open; allow them behind the pause menu and chat.
+        if (mc.gui.screen() != null) clicker.automob$setMissTime(0);
+        clicker.automob$startAttack();
+    }
+
+    private boolean isTarget(Entity e) {
+        var id = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
+        return id.getNamespace().equals("minecraft") && config.targets(id.getPath());
     }
 }

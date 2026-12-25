@@ -3,9 +3,11 @@
   "id": "automob",
   "version": "${version}",
   "name": "Auto Mob",
-  "description": "Press K to auto attack zombies and auto eat.",
+  "description": "Auto clicks spawner mobs under your crosshair and auto eats. Press K to toggle, Right Shift for settings.",
+  "icon": "assets/automob/icon.png",
   "license": "CC0-1.0",
   "environment": "client",
   "entrypoints": { "client": ["com.ben.automob.AutoMobClient"] },
+  "mixins": [{ "config": "automob.client.mixins.json", "environment": "client" }],
   "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4", "java": ">=25", "fabric-api": "*" }
 }
